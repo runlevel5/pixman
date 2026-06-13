@@ -642,8 +642,88 @@ _pixman_implementation_create_vsx (pixman_implementation_t *fallback)
  * registered below falls through to the POWER8 vsx implementation.
  */
 
+/* Load/store a partial group of up to four pixels with lxvl/stxvl,
+ * so a scanline of any width is handled in a single branchless loop
+ * with no scalar head or tail and no alignment prologue.  len is a
+ * byte count in [0, 16].
+ */
+static force_inline vector unsigned char
+load_pixels_len (const uint32_t *p, size_t len)
+{
+    return vec_xl_len ((const unsigned char *) p, len);
+}
+
+static force_inline void
+store_pixels_len (vector unsigned char v, uint32_t *p, size_t len)
+{
+    vec_xst_len (v, (unsigned char *) p, len);
+}
+
+static void
+vsx_composite_over_n_8888 (pixman_implementation_t *imp,
+			   pixman_composite_info_t *info)
+{
+    PIXMAN_COMPOSITE_ARGS (info);
+    uint32_t *dst_line, *dst;
+    uint32_t  src;
+    int       w, dst_stride;
+    vector unsigned char vsrc, via;
+
+    src = _pixman_image_get_solid (imp, src_image, dest_image->bits.format);
+
+    if (src == 0)
+	return;
+
+    PIXMAN_IMAGE_GET_LINE (dest_image, dest_x, dest_y, uint32_t, dst_stride,
+			   dst_line, 1);
+
+    vsrc = (vector unsigned char) vec_splats (src);
+    via  = vec_nor (vsx_splat_alpha (vsrc), vsx_splat_alpha (vsrc));
+
+    while (height--)
+    {
+	dst = dst_line;
+	dst_line += dst_stride;
+	w = width;
+
+	/* Full four-pixel groups use plain unaligned VSX loads/stores;
+	 * POWER8 and newer run these at full bandwidth, so no alignment
+	 * prologue is needed.
+	 */
+	while (w >= 4)
+	{
+	    vector unsigned char vdst = vec_xl (0, (unsigned char *) dst);
+
+	    vdst = vec_adds (vsrc, vsx_pix_multiply (vdst, via));
+
+	    vec_xst (vdst, 0, (unsigned char *) dst);
+
+	    dst += 4;
+	    w   -= 4;
+	}
+
+	/* The ragged tail (1-3 pixels) is handled branchlessly with the
+	 * ISA 3.0 lxvl/stxvl instructions instead of a scalar loop.
+	 */
+	if (w > 0)
+	{
+	    size_t len = (size_t) w * sizeof (uint32_t);
+	    vector unsigned char vdst = load_pixels_len (dst, len);
+
+	    vdst = vec_adds (vsrc, vsx_pix_multiply (vdst, via));
+
+	    store_pixels_len (vdst, dst, len);
+	}
+    }
+}
+
 static const pixman_fast_path_t vsx3_fast_paths[] =
 {
+    PIXMAN_STD_FAST_PATH (OVER, solid, null, a8r8g8b8, vsx_composite_over_n_8888),
+    PIXMAN_STD_FAST_PATH (OVER, solid, null, x8r8g8b8, vsx_composite_over_n_8888),
+    PIXMAN_STD_FAST_PATH (OVER, solid, null, a8b8g8r8, vsx_composite_over_n_8888),
+    PIXMAN_STD_FAST_PATH (OVER, solid, null, x8b8g8r8, vsx_composite_over_n_8888),
+
     { PIXMAN_OP_NONE },
 };
 
