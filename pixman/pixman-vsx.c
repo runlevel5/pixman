@@ -717,12 +717,63 @@ vsx_composite_over_n_8888 (pixman_implementation_t *imp,
     }
 }
 
+static void
+vsx_composite_over_8888_8888 (pixman_implementation_t *imp,
+			      pixman_composite_info_t *info)
+{
+    PIXMAN_COMPOSITE_ARGS (info);
+    uint32_t *dst_line, *dst, *src_line, *src;
+    int       dst_stride, src_stride, w;
+
+    PIXMAN_IMAGE_GET_LINE (
+	dest_image, dest_x, dest_y, uint32_t, dst_stride, dst_line, 1);
+    PIXMAN_IMAGE_GET_LINE (
+	src_image, src_x, src_y, uint32_t, src_stride, src_line, 1);
+
+    while (height--)
+    {
+	dst = dst_line;
+	src = src_line;
+	dst_line += dst_stride;
+	src_line += src_stride;
+	w = width;
+
+	while (w >= 4)
+	{
+	    vector unsigned char vs = vec_xl (0, (unsigned char *) src);
+	    vector unsigned char vd = vec_xl (0, (unsigned char *) dst);
+
+	    vec_xst (vsx_over (vs, vsx_splat_alpha (vs), vd),
+		     0, (unsigned char *) dst);
+
+	    src += 4;
+	    dst += 4;
+	    w   -= 4;
+	}
+
+	if (w > 0)
+	{
+	    size_t len = (size_t) w * sizeof (uint32_t);
+	    vector unsigned char vs = load_pixels_len (src, len);
+	    vector unsigned char vd = load_pixels_len (dst, len);
+
+	    store_pixels_len (vsx_over (vs, vsx_splat_alpha (vs), vd),
+			      dst, len);
+	}
+    }
+}
+
 static const pixman_fast_path_t vsx3_fast_paths[] =
 {
     PIXMAN_STD_FAST_PATH (OVER, solid, null, a8r8g8b8, vsx_composite_over_n_8888),
     PIXMAN_STD_FAST_PATH (OVER, solid, null, x8r8g8b8, vsx_composite_over_n_8888),
     PIXMAN_STD_FAST_PATH (OVER, solid, null, a8b8g8r8, vsx_composite_over_n_8888),
     PIXMAN_STD_FAST_PATH (OVER, solid, null, x8b8g8r8, vsx_composite_over_n_8888),
+
+    PIXMAN_STD_FAST_PATH (OVER, a8r8g8b8, null, a8r8g8b8, vsx_composite_over_8888_8888),
+    PIXMAN_STD_FAST_PATH (OVER, a8r8g8b8, null, x8r8g8b8, vsx_composite_over_8888_8888),
+    PIXMAN_STD_FAST_PATH (OVER, a8b8g8r8, null, a8b8g8r8, vsx_composite_over_8888_8888),
+    PIXMAN_STD_FAST_PATH (OVER, a8b8g8r8, null, x8b8g8r8, vsx_composite_over_8888_8888),
 
     { PIXMAN_OP_NONE },
 };
