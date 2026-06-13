@@ -187,7 +187,8 @@ pixman_have_vmx (void)
 /* Locally define the PPC AT_HWCAP2 feature flags to avoid a dependency
  * on the kernel headers.
  */
-#define PPC_FEATURE2_ARCH_2_07 0x80000000
+#define PPC_FEATURE2_ARCH_2_07 0x80000000	/* POWER8  / ISA 2.07 */
+#define PPC_FEATURE2_ARCH_3_00 0x00800000	/* POWER9  / ISA 3.0  */
 
 #ifndef AT_HWCAP2
 #define AT_HWCAP2 26
@@ -197,30 +198,25 @@ pixman_have_vmx (void)
 
 #include <sys/auxv.h>
 
-static pixman_bool_t
-pixman_have_vsx (void)
+static unsigned long
+pixman_ppc_hwcap2 (void)
 {
     unsigned long cpufeatures = 0;
-    int error;
 
-    error = elf_aux_info (AT_HWCAP2, &cpufeatures, sizeof(cpufeatures));
+    if (elf_aux_info (AT_HWCAP2, &cpufeatures, sizeof(cpufeatures)) != 0)
+	return 0;
 
-    if (error != 0)
-	return FALSE;
-
-    return !!(cpufeatures & PPC_FEATURE2_ARCH_2_07);
+    return cpufeatures;
 }
 
 #elif defined (HAVE_GETAUXVAL)
 
 #include <sys/auxv.h>
 
-static pixman_bool_t
-pixman_have_vsx (void)
+static unsigned long
+pixman_ppc_hwcap2 (void)
 {
-    unsigned long cpufeatures = getauxval (AT_HWCAP2);
-
-    return !!(cpufeatures & PPC_FEATURE2_ARCH_2_07);
+    return getauxval (AT_HWCAP2);
 }
 
 #elif defined (__linux__)
@@ -232,10 +228,10 @@ pixman_have_vsx (void)
 #include <stdio.h>
 #include <linux/auxvec.h>
 
-static pixman_bool_t
-pixman_have_vsx (void)
+static unsigned long
+pixman_ppc_hwcap2 (void)
 {
-    int have_vsx = FALSE;
+    unsigned long hwcap2 = 0;
     int fd;
     struct
     {
@@ -248,9 +244,9 @@ pixman_have_vsx (void)
     {
 	while (read (fd, &aux, sizeof (aux)) == sizeof (aux))
 	{
-	    if (aux.type == AT_HWCAP2 && (aux.value & PPC_FEATURE2_ARCH_2_07))
+	    if (aux.type == AT_HWCAP2)
 	    {
-		have_vsx = TRUE;
+		hwcap2 = aux.value;
 		break;
 	    }
 	}
@@ -258,22 +254,37 @@ pixman_have_vsx (void)
 	close (fd);
     }
 
-    return have_vsx;
+    return hwcap2;
 }
 
 #else /* !HAVE_ELF_AUX_INFO && !HAVE_GETAUXVAL && !__linux__ */
 
-/* No machine running Mac OS X has ISA 2.07, and there is no reliable
- * way to detect it elsewhere without the ELF auxiliary vector, so
- * conservatively report it as unavailable.
+/* No machine running Mac OS X has ISA 2.07 or newer, and there is no
+ * reliable way to detect it elsewhere without the ELF auxiliary vector,
+ * so conservatively report no features.
  */
-static pixman_bool_t
-pixman_have_vsx (void)
+static unsigned long
+pixman_ppc_hwcap2 (void)
 {
-    return FALSE;
+    return 0;
 }
 
 #endif
+
+static pixman_bool_t
+pixman_have_vsx (void)
+{
+    return !!(pixman_ppc_hwcap2 () & PPC_FEATURE2_ARCH_2_07);
+}
+
+#ifdef USE_VSX3
+static pixman_bool_t
+pixman_have_vsx3 (void)
+{
+    return !!(pixman_ppc_hwcap2 () & PPC_FEATURE2_ARCH_3_00);
+}
+#endif
+
 #endif /* USE_VSX */
 
 pixman_implementation_t *
@@ -287,6 +298,11 @@ _pixman_ppc_get_implementations (pixman_implementation_t *imp)
 #ifdef USE_VSX
     if (!_pixman_disabled ("vsx") && pixman_have_vsx ())
 	imp = _pixman_implementation_create_vsx (imp);
+#endif
+
+#ifdef USE_VSX3
+    if (!_pixman_disabled ("vsx3") && pixman_have_vsx3 ())
+	imp = _pixman_implementation_create_vsx3 (imp);
 #endif
 
     return imp;

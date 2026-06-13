@@ -311,6 +311,31 @@ elif use_vsx.enabled()
   error('vsx Support unavailable, but required')
 endif
 
+# POWER ISA 3.0 (POWER9) extends the VSX paths, so it follows the same
+# 'vsx' option.  The pixman-vsx.c source is compiled a second time at
+# -mcpu=power9 (-DPIXMAN_POWER9) into a separate static library, with
+# dispatch gated on runtime ARCH_3_00 detection.
+have_vsx3 = false
+vsx3_flags = ['-mcpu=power9']
+if have_vsx
+  if cc.compiles('''
+      #include <altivec.h>
+      int main () {
+          unsigned char buf[16] = { 0 };
+          vector unsigned char v = vec_xl_len (buf, 7); /* ISA 3.0: lxvl */
+          vec_xst_len (v, buf, 7);                       /* ISA 3.0: stxvl */
+          return buf[0];
+      }''',
+      args : vsx3_flags,
+      name : 'VSX/ISA 3.0 (POWER9) Intrinsic Support')
+    have_vsx3 = true
+  endif
+endif
+
+if have_vsx3
+  config.set10('USE_VSX3', true)
+endif
+
 use_armv6_simd = get_option('arm-simd')
 have_armv6_simd = false
 if not use_armv6_simd.disabled()

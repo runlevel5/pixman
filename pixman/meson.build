@@ -72,6 +72,18 @@ foreach simd : simds
   endif
 endforeach
 
+# POWER ISA 3.0 (POWER9): compile pixman-vsx.c a second time at -mcpu=power9
+# with the POWER9 fast paths enabled (#ifdef PIXMAN_POWER9).  All logic lives
+# in pixman-vsx.c; this build only differs by flags and the exported create
+# function name.
+if have_vsx3
+  pixman_simd_libs += static_library(
+    'pixman-vsx3',
+    [files('pixman-vsx.c'), config_h, version_h],
+    c_args : vsx3_flags + ['-DPIXMAN_POWER9']
+  )
+endif
+
 pixman_files = files(
   'pixman.c',
   'pixman-access.c',

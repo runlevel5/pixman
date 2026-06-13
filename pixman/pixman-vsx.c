@@ -98,6 +98,9 @@ vsx_combine_over_u_pixel (uint32_t src, uint32_t dst)
     return dst;
 }
 
+#ifndef PIXMAN_POWER9
+/* ---- POWER8 / ISA 2.07 layer ------------------------------------------- */
+
 static void
 vsx_combine_over_u_no_mask (uint32_t       *dest,
 			    const uint32_t *src,
@@ -630,3 +633,27 @@ _pixman_implementation_create_vsx (pixman_implementation_t *fallback)
 
     return imp;
 }
+
+#else /* PIXMAN_POWER9 */
+/* ---- POWER9 / ISA 3.0 layer -------------------------------------------- */
+
+/* This translation unit is pixman-vsx.c compiled a second time at
+ * -mcpu=power9.  Only the ISA 3.0 fast paths live here; anything not
+ * registered below falls through to the POWER8 vsx implementation.
+ */
+
+static const pixman_fast_path_t vsx3_fast_paths[] =
+{
+    { PIXMAN_OP_NONE },
+};
+
+pixman_implementation_t *
+_pixman_implementation_create_vsx3 (pixman_implementation_t *fallback)
+{
+    pixman_implementation_t *imp =
+	_pixman_implementation_create (fallback, vsx3_fast_paths);
+
+    return imp;
+}
+
+#endif /* PIXMAN_POWER9 */
