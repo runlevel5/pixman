@@ -98,7 +98,26 @@ vsx_combine_over_u_pixel (uint32_t src, uint32_t dst)
     return dst;
 }
 
-#ifndef PIXMAN_POWER9
+#if defined(PIXMAN_POWER9) || defined(PIXMAN_POWER10)
+/* Load/store a partial group of up to four pixels with lxvl/stxvl, so a
+ * scanline of any width is handled in a single branchless loop with no
+ * scalar head or tail and no alignment prologue.  len is a byte count in
+ * [0, 16].  Shared by the POWER9 and POWER10 layers (ISA 3.0+).
+ */
+static force_inline vector unsigned char
+load_pixels_len (const uint32_t *p, size_t len)
+{
+    return vec_xl_len ((const unsigned char *) p, len);
+}
+
+static force_inline void
+store_pixels_len (vector unsigned char v, uint32_t *p, size_t len)
+{
+    vec_xst_len (v, (unsigned char *) p, len);
+}
+#endif
+
+#if !defined(PIXMAN_POWER9) && !defined(PIXMAN_POWER10)
 /* ---- POWER8 / ISA 2.07 layer ------------------------------------------- */
 
 static void
@@ -634,30 +653,13 @@ _pixman_implementation_create_vsx (pixman_implementation_t *fallback)
     return imp;
 }
 
-#else /* PIXMAN_POWER9 */
+#elif defined(PIXMAN_POWER9)
 /* ---- POWER9 / ISA 3.0 layer -------------------------------------------- */
 
 /* This translation unit is pixman-vsx.c compiled a second time at
  * -mcpu=power9.  Only the ISA 3.0 fast paths live here; anything not
  * registered below falls through to the POWER8 vsx implementation.
  */
-
-/* Load/store a partial group of up to four pixels with lxvl/stxvl,
- * so a scanline of any width is handled in a single branchless loop
- * with no scalar head or tail and no alignment prologue.  len is a
- * byte count in [0, 16].
- */
-static force_inline vector unsigned char
-load_pixels_len (const uint32_t *p, size_t len)
-{
-    return vec_xl_len ((const unsigned char *) p, len);
-}
-
-static force_inline void
-store_pixels_len (vector unsigned char v, uint32_t *p, size_t len)
-{
-    vec_xst_len (v, (unsigned char *) p, len);
-}
 
 static void
 vsx_composite_over_n_8888 (pixman_implementation_t *imp,
@@ -787,4 +789,35 @@ _pixman_implementation_create_vsx3 (pixman_implementation_t *fallback)
     return imp;
 }
 
-#endif /* PIXMAN_POWER9 */
+#else /* PIXMAN_POWER10 */
+/* ---- POWER10 / ISA 3.1 layer ------------------------------------------- */
+
+/* This translation unit is pixman-vsx.c compiled a third time at
+ * -mcpu=power10.  Only the ISA 3.1 fast paths live here; anything not
+ * registered below falls through to the POWER9 (ISA 3.0) implementation.
+ *
+ * No ISA 3.1 fast path is currently carried: the obvious candidate is the
+ * lxvp/stxvp load/store pair (32 bytes per access), but an over_n_8888
+ * built on it measured ~12% slower than the ISA 3.0 lxvl version on the
+ * cached cases.  The lxvp load needs a disassemble into two registers
+ * before the per-pixel math, and the matching stxvp store path is
+ * miscompiled by GCC 16 (build_pair ICEs, assemble_pair stores garbage),
+ * so the pair-load cost is paid without the pair-store benefit.  The
+ * dispatch is wired and ready for a future kernel that clears the bar.
+ */
+
+static const pixman_fast_path_t vsx31_fast_paths[] =
+{
+    { PIXMAN_OP_NONE },
+};
+
+pixman_implementation_t *
+_pixman_implementation_create_vsx31 (pixman_implementation_t *fallback)
+{
+    pixman_implementation_t *imp =
+	_pixman_implementation_create (fallback, vsx31_fast_paths);
+
+    return imp;
+}
+
+#endif /* layer selection */

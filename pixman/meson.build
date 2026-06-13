@@ -84,6 +84,16 @@ if have_vsx3
   )
 endif
 
+# POWER ISA 3.1 (POWER10): a third build of pixman-vsx.c at -mcpu=power10
+# with the POWER10 fast paths enabled (#ifdef PIXMAN_POWER10).
+if have_vsx31
+  pixman_simd_libs += static_library(
+    'pixman-vsx31',
+    [files('pixman-vsx.c'), config_h, version_h],
+    c_args : vsx31_flags + ['-DPIXMAN_POWER10']
+  )
+endif
+
 pixman_files = files(
   'pixman.c',
   'pixman-access.c',

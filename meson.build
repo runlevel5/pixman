@@ -336,6 +336,32 @@ if have_vsx3
   config.set10('USE_VSX3', true)
 endif
 
+# POWER ISA 3.1 (POWER10) extends the ISA 3.0 paths.  pixman-vsx.c is
+# compiled a third time at -mcpu=power10 (-DPIXMAN_POWER10) into a separate
+# static library, with dispatch gated on runtime ARCH_3_1 detection.
+have_vsx31 = false
+vsx31_flags = ['-mcpu=power10']
+if have_vsx3
+  if cc.compiles('''
+      #include <altivec.h>
+      int main () {
+          unsigned char buf[32] = { 0 };
+          __vector_pair vp = __builtin_vsx_lxvp (0, (const __vector_pair *) buf);
+          vector unsigned char v[2];
+          __builtin_vsx_disassemble_pair (v, &vp);   /* ISA 3.1: lxvp */
+          vec_xst (v[0], 0, buf);
+          return buf[0];
+      }''',
+      args : vsx31_flags,
+      name : 'VSX/ISA 3.1 (POWER10) Intrinsic Support')
+    have_vsx31 = true
+  endif
+endif
+
+if have_vsx31
+  config.set10('USE_VSX31', true)
+endif
+
 use_armv6_simd = get_option('arm-simd')
 have_armv6_simd = false
 if not use_armv6_simd.disabled()

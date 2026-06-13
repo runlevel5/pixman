@@ -189,6 +189,7 @@ pixman_have_vmx (void)
  */
 #define PPC_FEATURE2_ARCH_2_07 0x80000000	/* POWER8  / ISA 2.07 */
 #define PPC_FEATURE2_ARCH_3_00 0x00800000	/* POWER9  / ISA 3.0  */
+#define PPC_FEATURE2_ARCH_3_1  0x00040000	/* POWER10 / ISA 3.1  */
 
 #ifndef AT_HWCAP2
 #define AT_HWCAP2 26
@@ -285,6 +286,14 @@ pixman_have_vsx3 (void)
 }
 #endif
 
+#ifdef USE_VSX31
+static pixman_bool_t
+pixman_have_vsx31 (void)
+{
+    return !!(pixman_ppc_hwcap2 () & PPC_FEATURE2_ARCH_3_1);
+}
+#endif
+
 #endif /* USE_VSX */
 
 pixman_implementation_t *
@@ -303,6 +312,11 @@ _pixman_ppc_get_implementations (pixman_implementation_t *imp)
 #ifdef USE_VSX3
     if (!_pixman_disabled ("vsx3") && pixman_have_vsx3 ())
 	imp = _pixman_implementation_create_vsx3 (imp);
+#endif
+
+#ifdef USE_VSX31
+    if (!_pixman_disabled ("vsx31") && pixman_have_vsx31 ())
+	imp = _pixman_implementation_create_vsx31 (imp);
 #endif
 
     return imp;

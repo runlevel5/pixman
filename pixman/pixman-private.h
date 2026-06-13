@@ -665,6 +665,11 @@ pixman_implementation_t *
 _pixman_implementation_create_vsx3 (pixman_implementation_t *fallback);
 #endif
 
+#ifdef USE_VSX31
+pixman_implementation_t *
+_pixman_implementation_create_vsx31 (pixman_implementation_t *fallback);
+#endif
+
 #ifdef USE_RVV
 pixman_implementation_t *
 _pixman_implementation_create_rvv (pixman_implementation_t *fallback);
